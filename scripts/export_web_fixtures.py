@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from benchmarks.eval_harness import report_to_dict, run_benchmark
 from benchmarks.scenarios.catalog import SCENARIOS
+
 from incident_triage.models import ApprovalDecision
 from incident_triage.orchestrator import IncidentOrchestrator
 
-ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "web" / "src" / "data"
 
 
@@ -23,7 +27,7 @@ def main() -> None:
 
     scenarios = []
     traces = {}
-    orch = IncidentOrchestrator(simulated_step_latency_ms=1.25)
+    orch = IncidentOrchestrator()
 
     for bundle in SCENARIOS:
         # Export a PENDING run so the UI can pause at HITL, plus an APPROVE completion.

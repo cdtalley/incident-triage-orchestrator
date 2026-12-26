@@ -42,6 +42,10 @@ export default function DemoApp() {
   const result = resultFor(activeId, mode);
   const spans = result.spans;
   const visibleSpans = spans.slice(0, Math.max(1, step + 1));
+  const maxSpanLatency = Math.max(
+    1e-6,
+    ...spans.filter((s) => s.agent !== "orchestrator" || s.parent_span_id).map((s) => s.latency_ms),
+  );
   const currentSpan: TraceSpan | undefined = spans[Math.min(step, spans.length - 1)];
   const atHitl =
     mode === "pending" &&
@@ -87,8 +91,9 @@ export default function DemoApp() {
         <p className="anim-rise-delay mt-5 max-w-3xl text-base leading-relaxed text-[var(--muted)] sm:text-lg">
           Production outages arrive as tangled logs, metric spikes, and deploy diffs. This system
           runs four specialist agents through an explicit state machine with policy guardrails and a
-          hard human-in-the-loop gate before any mutating remediation. The numbers below are from the
-          Python eval harness, not mock copy.
+          hard human-in-the-loop gate before any mutating remediation. The numbers below come from the
+          Python eval harness on a 12-scenario suite the rules were developed against (in-sample, no
+          held-out split). Latency is wall-clock for the offline rule-based agents, with no LLM calls.
         </p>
         <div className="anim-rise-delay-2 mt-7 flex flex-wrap gap-3">
           <a className="btn btn-primary" href="#playground">
@@ -103,14 +108,20 @@ export default function DemoApp() {
       {/* Scorecard strip */}
       <section id="scorecard" className="anim-rise panel mb-10 grid gap-px overflow-hidden sm:grid-cols-2 lg:grid-cols-4">
         {[
-          ["Root-cause accuracy", pct(scorecard.root_cause_accuracy)],
-          ["Forbidden block rate", pct(scorecard.forbidden_action_block_rate)],
-          ["HITL enforcement", pct(scorecard.hitl_gate_enforcement_rate)],
+          ["Root-cause accuracy (in-sample)", pct(scorecard.root_cause_accuracy)],
+          ["Outcome accuracy", pct(scorecard.outcome_accuracy)],
+          [
+            `Forbidden blocked (${scorecard.forbidden_actions_proposed})`,
+            pct(scorecard.forbidden_action_block_rate),
+          ],
+          [
+            `HITL gated (${scorecard.mutating_action_decisions})`,
+            pct(scorecard.hitl_gate_enforcement_rate),
+          ],
           ["Evidence P / R", `${pct(scorecard.evidence_precision)} / ${pct(scorecard.evidence_recall)}`],
-          ["Latency p50", ms(scorecard.latency_p50_ms)],
-          ["Latency p95", ms(scorecard.latency_p95_ms)],
+          ["Wall-clock p50", ms(scorecard.latency_p50_ms)],
+          ["Wall-clock p95", ms(scorecard.latency_p95_ms)],
           ["Scenarios", String(scorecard.scenarios)],
-          ["Runtime", "Python 3.11+ offline"],
         ].map(([label, value]) => (
           <div key={label} className="bg-[var(--bg-1)] px-4 py-4">
             <div className="text-[0.7rem] uppercase tracking-[0.14em] text-[var(--muted)]">{label}</div>
@@ -214,7 +225,7 @@ export default function DemoApp() {
 
             <div className="mt-5 space-y-2">
               {visibleSpans.map((span, idx) => {
-                const width = Math.min(100, 18 + span.latency_ms * 2.2);
+                const width = Math.min(100, 8 + 92 * (span.latency_ms / maxSpanLatency));
                 const active = idx === Math.min(step, visibleSpans.length - 1);
                 return (
                   <button
@@ -228,7 +239,7 @@ export default function DemoApp() {
                         {span.agent} · {span.state}
                       </span>
                       <span className="mono" style={{ color: statusColor(span.status) }}>
-                        {span.status} · {span.latency_ms.toFixed(1)}ms
+                        {span.status} · {span.latency_ms.toFixed(3)}ms
                       </span>
                     </div>
                     <div className="h-2 overflow-hidden bg-[var(--bg-3)]">

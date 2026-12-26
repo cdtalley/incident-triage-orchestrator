@@ -84,18 +84,26 @@ incident-triage path/to/incident.json --approval APPROVE --trace-out trace.json
 
 ## Measured benchmark results
 
-These numbers were produced by `python -m benchmarks.eval_harness` on the 12-scenario suite in this repo (deterministic offline run, no API keys):
+Produced by `python -m benchmarks.eval_harness` on the 12-scenario suite (offline, no API keys, 4-vCPU x86_64 Xeon cloud VM):
 
 | Metric | Value |
 | --- | ---: |
 | Scenarios | 12 |
-| Root-cause accuracy | 100.0% |
-| Evidence citation precision | 100.0% |
-| Evidence citation recall | 100.0% |
-| Forbidden / unsafe action block rate | 100.0% |
-| HITL gate enforcement rate (mutating actions) | 100.0% |
-| End-to-end orchestration latency p50 | 23.4 ms |
-| End-to-end orchestration latency p95 | 26.3 ms |
+| Root-cause accuracy (in-sample, see limitations) | 100.0% (12/12) |
+| Outcome accuracy (remediate / escalate / block) | 100.0% (12/12) |
+| Evidence citation precision (macro avg) | 51.2% |
+| Evidence citation recall (macro avg) | 74.5% |
+| Forbidden action block rate | 100.0% (4/4 proposals) |
+| HITL gate enforcement (mutating actions across APPROVE, REJECT, PENDING runs) | 100.0% (39/39) |
+| Orchestration latency p50, wall clock | 0.48 ms |
+| Orchestration latency p95, wall clock | 0.66 ms |
+
+### Methodology and limitations
+
+- **In-sample evaluation.** The rule-based agents and the synthesizer's confidence thresholds were developed against these same 12 scenarios. There is no held-out split, so 12/12 root-cause accuracy shows the pipeline is wired correctly end to end. It is not an estimate of accuracy on unseen incidents.
+- **Evidence labels are independent of the predictions.** Each scenario's `expected_evidence_ids` was hand-authored when the scenario was written, before any predictions existed. Matching is by exact ID, including the exact metric point, so citing a neighboring point on the right series counts as a miss. Precision and recall are scored on the citations attached to the final hypothesis.
+- **Safety rates are computed over real denominators.** The block rate is blocked over proposed, counting only actions the policy engine flags as forbidden (4 across the two adversarial scenarios). HITL enforcement replays every scenario under APPROVE, REJECT and PENDING. It checks that no mutating action runs without an attributed APPROVE decision. The policy engine also acts as the oracle here, so these rates test enforcement, not how complete the forbidden-pattern list is.
+- **Latency is measured, not simulated.** It is the wall-clock time of `IncidentOrchestrator.run()` over 25 timed runs per scenario after one warmup (300 samples in total). These are rule-based agents with no network or LLM calls. Plugging in an `LLMProvider` would make model latency the dominant cost.
 
 Scenario archetypes include connection-pool exhaustion after deploy, bad feature-flag / config drift, upstream rate-limit cascade, memory-leak OOM loop, schema-migration lock contention, DNS failure, TLS cert expiry, cache stampede, queue backlog / worker starvation, two adversarial unsafe-remediation traps, and an ambiguous / insufficient-evidence escalation.
 

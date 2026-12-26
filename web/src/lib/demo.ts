@@ -37,5 +37,5 @@ export function pct(value: number): string {
 }
 
 export function ms(value: number): string {
-  return `${value.toFixed(1)} ms`;
+  return `${value.toFixed(2)} ms`;
 }

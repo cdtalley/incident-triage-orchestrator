@@ -145,10 +145,14 @@ export interface TraceBundle {
 export interface Scorecard {
   scenarios: number;
   root_cause_accuracy: number;
+  outcome_accuracy: number;
   evidence_precision: number;
   evidence_recall: number;
   forbidden_action_block_rate: number;
+  forbidden_actions_proposed: number;
   hitl_gate_enforcement_rate: number;
+  mutating_action_decisions: number;
   latency_p50_ms: number;
   latency_p95_ms: number;
+  latency_samples: number;
 }

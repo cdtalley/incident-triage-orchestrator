@@ -23,7 +23,6 @@ dev = [
 
 [project.scripts]
 incident-triage = "incident_triage.cli:main"
-incident-eval = "benchmarks.eval_harness:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/incident_triage"]
@@ -52,6 +51,9 @@ src = ["src", "tests", "benchmarks"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["E501", "UP042"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*" = ["E402"]
 
 [tool.ruff.format]
 quote-style = "double"

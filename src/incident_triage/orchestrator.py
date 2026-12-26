@@ -44,7 +44,7 @@ class IncidentOrchestrator:
         llm: LLMProvider | None = None,
         approval_callback: ApprovalCallback | None = None,
         auto_approve_low_risk: bool = True,
-        simulated_step_latency_ms: float = 2.0,
+        simulated_step_latency_ms: float | None = None,
     ) -> None:
         self.llm = llm or NullLLMProvider()
         self.approval_callback = approval_callback
@@ -54,6 +54,17 @@ class IncidentOrchestrator:
         self.metrics_agent = MetricsCorrelatorAgent(self.llm)
         self.deploy_agent = DeployDiffInspectorAgent(self.llm)
         self.runbook_agent = RunbookSynthesizerAgent(self.llm)
+
+    def _sim(self, extra: float = 0.0) -> float | None:
+        """Synthetic span latency for UI fixtures; None means measure wall-clock time."""
+        if self.simulated_step_latency_ms is None:
+            return None
+        return self.simulated_step_latency_ms + extra
+
+    def _root_latency(self, traces: TraceStore, root) -> float | None:
+        if self.simulated_step_latency_ms is None:
+            return None
+        return sum(s.latency_ms for s in traces.spans if s.span_id != root.span_id)
 
     def run(
         self,
@@ -105,7 +116,7 @@ class IncidentOrchestrator:
                 )
             ],
             policy_decision=read_decision,
-            latency_ms=self.simulated_step_latency_ms + len(bundle.logs) * 0.05,
+            latency_ms=self._sim(len(bundle.logs) * 0.05),
         )
         state = OrchestratorState.CORRELATE
 
@@ -131,7 +142,7 @@ class IncidentOrchestrator:
                 )
             ],
             policy_decision=evaluate_tool_call("fetch_metrics"),
-            latency_ms=self.simulated_step_latency_ms + len(bundle.metrics) * 0.2,
+            latency_ms=self._sim(len(bundle.metrics) * 0.2),
         )
 
         deploy_span = traces.start_span(
@@ -155,7 +166,7 @@ class IncidentOrchestrator:
                 )
             ],
             policy_decision=evaluate_tool_call("fetch_deploys"),
-            latency_ms=self.simulated_step_latency_ms + len(bundle.deploys) * 0.15,
+            latency_ms=self._sim(len(bundle.deploys) * 0.15),
         )
         state = OrchestratorState.DIAGNOSE
 
@@ -174,7 +185,7 @@ class IncidentOrchestrator:
                 "action_count": len(proposed_actions),
             },
             evidence_refs=hypothesis.evidence_refs,
-            latency_ms=self.simulated_step_latency_ms + 1.5,
+            latency_ms=self._sim(1.5),
         )
         state = OrchestratorState.PROPOSE_REMEDIATION
 
@@ -207,7 +218,7 @@ class IncidentOrchestrator:
                 "high_risk": len(high_risk_actions),
                 "blocked": len(blocked_actions),
             },
-            latency_ms=self.simulated_step_latency_ms,
+            latency_ms=self._sim(),
         )
 
         if should_escalate and not high_risk_actions and not safe_actions:
@@ -234,7 +245,7 @@ class IncidentOrchestrator:
                     )
                 ],
                 policy_decision=page,
-                latency_ms=self.simulated_step_latency_ms,
+                latency_ms=self._sim(),
             )
             state = OrchestratorState.VERIFY
             verified = True
@@ -242,7 +253,7 @@ class IncidentOrchestrator:
             traces.end_span(
                 root,
                 output_summary={"outcome": outcome},
-                latency_ms=sum(s.latency_ms for s in traces.spans if s.span_id != root.span_id),
+                latency_ms=self._root_latency(traces, root),
             )
             return self._result(
                 bundle,
@@ -277,7 +288,7 @@ class IncidentOrchestrator:
                 status=SpanStatus.BLOCKED,
                 output_summary={"violations": [v.model_dump(mode="json") for v in policy_violations]},
                 policy_decision=policy_violations[0] if policy_violations else None,
-                latency_ms=self.simulated_step_latency_ms,
+                latency_ms=self._sim(),
             )
             state = OrchestratorState.VERIFY
             verified = True
@@ -285,7 +296,7 @@ class IncidentOrchestrator:
             traces.end_span(
                 root,
                 output_summary={"outcome": outcome},
-                latency_ms=sum(s.latency_ms for s in traces.spans if s.span_id != root.span_id),
+                latency_ms=self._root_latency(traces, root),
             )
             return self._result(
                 bundle,
@@ -326,7 +337,7 @@ class IncidentOrchestrator:
                     )
                 ],
                 policy_decision=violation,
-                latency_ms=0.5,
+                latency_ms=self._sim(),
             )
 
         # ---- HITL_GATE for mutating actions ----
@@ -376,7 +387,7 @@ class IncidentOrchestrator:
                     "approver": approver,
                     "actions": [a.action_id for a in high_risk_actions],
                 },
-                latency_ms=self.simulated_step_latency_ms + 0.5,
+                latency_ms=self._sim(0.5),
             )
 
             if decision is ApprovalDecision.PENDING:
@@ -385,7 +396,7 @@ class IncidentOrchestrator:
                     root,
                     status=SpanStatus.WAITING_HITL,
                     output_summary={"outcome": outcome},
-                    latency_ms=sum(s.latency_ms for s in traces.spans if s.span_id != root.span_id),
+                    latency_ms=self._root_latency(traces, root),
                 )
                 return self._result(
                     bundle,
@@ -429,7 +440,7 @@ class IncidentOrchestrator:
                     )
                 ],
                 policy_decision=page,
-                latency_ms=self.simulated_step_latency_ms,
+                latency_ms=self._sim(),
             )
         else:
             to_run = list(safe_actions)
@@ -455,7 +466,7 @@ class IncidentOrchestrator:
                     "executed": [a.command for a in executed_actions],
                     "escalated": escalated,
                 },
-                latency_ms=self.simulated_step_latency_ms + len(executed_actions) * 0.75,
+                latency_ms=self._sim(len(executed_actions) * 0.75),
             )
 
         # ---- VERIFY ----
@@ -472,12 +483,15 @@ class IncidentOrchestrator:
                 "verified": verified,
                 "checks": ["error_rate_trending_down", "saturation_eased"] if executed_actions else ["escalation_ack"],
             },
-            latency_ms=self.simulated_step_latency_ms,
+            latency_ms=self._sim(),
         )
 
         state = OrchestratorState.CLOSED
-        total = sum(s.latency_ms for s in traces.spans if s.span_id != root.span_id)
-        traces.end_span(root, output_summary={"outcome": outcome, "verified": verified}, latency_ms=total)
+        traces.end_span(
+            root,
+            output_summary={"outcome": outcome, "verified": verified},
+            latency_ms=self._root_latency(traces, root),
+        )
 
         return self._result(
             bundle,
@@ -528,7 +542,7 @@ class IncidentOrchestrator:
             verified=verified,
             spans=traces.replay(),
             agent_findings=findings,
-            total_latency_ms=round(sum(s.latency_ms for s in traces.spans), 3),
+            total_latency_ms=round(traces.spans[0].latency_ms, 3),
             outcome=outcome,
         )
 
